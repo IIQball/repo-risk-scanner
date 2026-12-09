@@ -2,7 +2,7 @@
   "name": "@iiqball/repo-risk-scanner",
   "private": true,
   "license": "MIT",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Read a local repository for pre-install warning signs.",
   "bin": { "repo-risk-scanner": "launcher.cjs" },
   "files": ["launcher.cjs", "repo-risk-scanner.pyz"],
