@@ -1,21 +1,38 @@
-# Repo Risk Scanner
+# RepoBeak
 
-Repo Risk Scanner is a command-line tool for checking a local project or public GitHub repository before you open it as a trusted workspace, install dependencies, or run the app. It reports the files worth reviewing, such as a VS Code task that can run on folder open or an npm script that downloads and runs another program. The scanner reads files as text. A local-folder scan is offline, and a GitHub URL scan fetches a source snapshot.
+RepoBeak is a command-line tool for checking a local project or public GitHub repository before you open it as a trusted workspace, install dependencies, or run the app. It reports the files worth reviewing, such as a VS Code task that can run on folder open or an npm script that downloads and runs another program. The scanner reads files as text. A local-folder scan is offline, and a GitHub URL scan fetches a source snapshot.
+
+## Why RepoBeak?
+
+A beak lets a bird pick through things a piece at a time. RepoBeak inspects the files a project may run during setup and points you to the ones worth reviewing. Trust starts with something you can inspect.
 
 ## Quick install
 
-Use the command for your system. It downloads the launcher from this project's public GitHub release. The launcher downloads and verifies the release bundle before running setup. No Git clone or manual ZIP extraction is needed.
+### npm or pnpm
+
+If you already have Node.js and Python 3.9 or newer, install the published release globally:
+
+```sh
+npm i -g https://github.com/IIQball/repobeak/releases/latest/download/repobeak.tgz
+pnpm add -g https://github.com/IIQball/repobeak/releases/latest/download/repobeak.tgz
+```
+
+Choose one command. RepoBeak is currently distributed through GitHub Releases. A bare npm or pnpm package name will work after the package is published to npm.
+
+### Automatic setup
+
+Use the command for your system. It downloads the launcher from this project's public GitHub release. The launcher downloads and verifies the release bundle before running setup. No Git clone or manual ZIP extraction is needed. Automatic setup installs RepoBeak for your user account, so you can run it from any directory in a new terminal.
 
 ### WSL, Linux, or macOS
 
 ```shell
-(p=$(mktemp) && trap 'rm -f -- "$p"' EXIT && curl -qfsSL "https://github.com/IIQball/repo-risk-scanner/releases/latest/download/setup.sh" -o "$p" && sh "$p")
+(p=$(mktemp) && trap 'rm -f -- "$p"' EXIT && curl -qfsSL "https://github.com/IIQball/repobeak/releases/latest/download/setup.sh" -o "$p" && sh "$p")
 ```
 
 ### Windows PowerShell
 
 ```powershell
-& { $p = Join-Path $env:TEMP ("rrs-" + [guid]::NewGuid() + ".ps1"); try { Invoke-WebRequest -UseBasicParsing "https://github.com/IIQball/repo-risk-scanner/releases/latest/download/setup.ps1" -OutFile $p -ErrorAction Stop; & $p } finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue } }
+& { $p = Join-Path $env:TEMP ("rrs-" + [guid]::NewGuid() + ".ps1"); try { Invoke-WebRequest -UseBasicParsing "https://github.com/IIQball/repobeak/releases/latest/download/setup.ps1" -OutFile $p -ErrorAction Stop; & $p } finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue } }
 ```
 
 For npm, pnpm, WinGet, and Chocolatey commands, see the [online installer guide](installers/ONLINE.md). A [download-and-extract option](installers/INSTALL.md) is also available.
@@ -23,12 +40,12 @@ For npm, pnpm, WinGet, and Chocolatey commands, see the [online installer guide]
 ## Scan a project
 
 ```text
-repo-risk-scanner https://github.com/OWNER/REPO
-repo-risk-scanner https://github.com/OWNER/REPO --save-to "./repo.zip"
-repo-risk-scanner "/path/to/project"
-repo-risk-scanner --help
-repo-risk-scanner --version
-repo-risk-scanner --self-test
+repobeak https://github.com/OWNER/REPO
+repobeak https://github.com/OWNER/REPO --save-to "./repo.zip"
+repobeak "/path/to/project"
+repobeak --help
+repobeak --version
+repobeak --self-test
 ```
 
 For a GitHub scan, paste the public repository's main HTTPS URL. The scanner accepts an optional trailing slash or `.git` suffix. Use the main repository page when you have a link to a branch, file, or issue. The scanner downloads the default branch directly from GitHub's archive host over HTTPS, follows no redirects, and reads the ZIP without extracting or running project files. It displays the commit when the archive includes it.

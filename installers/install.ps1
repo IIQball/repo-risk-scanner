@@ -59,29 +59,30 @@ if (!$python) {
 }
 
 if ($Method -in @('Npm', 'Pnpm')) {
-    $package = Join-Path $PSScriptRoot 'repo-risk-scanner.tgz'
+    $package = Join-Path $PSScriptRoot 'repobeak.tgz'
     if ($Method -eq 'Npm') {
         Invoke-Checked $manager.Source @('install', '--global', '--ignore-scripts', $package)
     } else {
         Invoke-Checked $manager.Source @('add', '--global', '--ignore-scripts', $package)
     }
-    $launch = (Get-Command repo-risk-scanner.cmd -CommandType Application -ErrorAction Stop).Source
+    $launch = (Get-Command repobeak.cmd -CommandType Application -ErrorAction Stop).Source
 } else {
     $installDir = Join-Path $env:LOCALAPPDATA 'RepoRiskScanner'
     New-Item -ItemType Directory -Path $installDir -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'repo-risk-scanner.pyz') -Destination $installDir -Force
-    $launch = Join-Path $installDir 'repo-risk-scanner.cmd'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'repobeak.pyz') -Destination $installDir -Force
+    $launch = Join-Path $installDir 'repobeak.cmd'
     $flags = $python.Flags -join ' '
     $pythonPath = $python.Path.Replace('%', '%%')
-    $wrapper = "@echo off`r`n`"$pythonPath`" $flags -I `"%~dp0repo-risk-scanner.pyz`" %*`r`n"
+    $wrapper = "@echo off`r`n`"$pythonPath`" $flags -I `"%~dp0repobeak.pyz`" %*`r`n"
     [IO.File]::WriteAllText($launch, $wrapper, [Text.Encoding]::Default)
+    [IO.File]::WriteAllText((Join-Path $installDir 'repo-risk-scanner.cmd'), $wrapper, [Text.Encoding]::Default)
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     if (($userPath -split ';') -notcontains $installDir) {
         $updatedPath = (@($userPath, $installDir) | Where-Object { $_ }) -join ';'
         [Environment]::SetEnvironmentVariable('Path', $updatedPath, 'User')
     }
     $env:Path = "$installDir;$env:Path"
-    Write-Host 'Open a new terminal for the short repo-risk-scanner command.'
+    Write-Host 'Open a new terminal for the short repobeak command.'
 }
 Invoke-Checked $launch @('--self-test')
 Write-Host ('Ready. Run & "{0}" "C:\path\to\project"' -f $launch)

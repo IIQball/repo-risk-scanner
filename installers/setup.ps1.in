@@ -10,7 +10,7 @@ $scratch = Join-Path ([IO.Path]::GetTempPath()) ("repo-risk-" + [guid]::NewGuid(
 New-Item -ItemType Directory -Path $scratch | Out-Null
 try {
     $archive = Join-Path $scratch 'installers.zip'
-    $uri = 'https://github.com/IIQball/repo-risk-scanner/releases/download/v@VERSION@/repo-risk-scanner-installers-v@VERSION@.zip'
+    $uri = 'https://github.com/IIQball/repobeak/releases/download/v@VERSION@/repobeak-installers-v@VERSION@.zip'
     Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $archive -TimeoutSec 120
     if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '@SHA256@') {
         throw 'Installer checksum mismatch. Setup stopped.'

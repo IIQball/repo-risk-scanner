@@ -12,7 +12,7 @@ for (const [python, ...flags] of candidates) {
 
   const result = spawnSync(
     python,
-    [...flags, '-I', join(__dirname, 'repo-risk-scanner.pyz'), ...process.argv.slice(2)],
+    [...flags, '-I', join(__dirname, 'repobeak.pyz'), ...process.argv.slice(2)],
     { stdio: 'inherit' },
   );
   if (result.error) console.error(result.error.message);
