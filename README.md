@@ -24,6 +24,7 @@ For npm, pnpm, WinGet, and Chocolatey commands, see the [online installer guide]
 
 ```text
 repo-risk-scanner https://github.com/OWNER/REPO
+repo-risk-scanner https://github.com/OWNER/REPO --save-to "./repo.zip"
 repo-risk-scanner "/path/to/project"
 repo-risk-scanner --help
 repo-risk-scanner --version
@@ -31,6 +32,8 @@ repo-risk-scanner --self-test
 ```
 
 For a GitHub scan, paste the public repository's main HTTPS URL. The scanner accepts an optional trailing slash or `.git` suffix. Use the main repository page when you have a link to a branch, file, or issue. The scanner downloads the default branch directly from GitHub's archive host over HTTPS, follows no redirects, and reads the ZIP without extracting or running project files. It displays the commit when the archive includes it.
+
+The default URL scan keeps the archive only for the duration of the scan and removes it when finished. Add `--save-to "./repo.zip"` to keep the exact ZIP you scanned. Choose a new filename in an existing directory. The saved file is a source snapshot without Git history and stays on disk until you remove it yourself.
 
 GitHub URL scans are limited to a 32 MiB download, 20,000 entries, and 64 MiB of eligible file content. Private repositories, other hosts, and downloads through a network proxy are outside this mode. Source archives can omit files, such as submodule contents. Use a local folder when you need to scan a specific checkout.
 

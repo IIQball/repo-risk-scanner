@@ -5,15 +5,17 @@ import http.client
 import json
 import os
 import re
+import shutil
 import stat
 import struct
 import tempfile
 import time
+from contextlib import suppress
 from pathlib import Path, PurePosixPath
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 from zlib import error as ZlibError
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 MAX_BYTES = 2 * 1024 * 1024
 MAX_DOWNLOAD = 32 * 1024 * 1024
@@ -475,6 +477,19 @@ def scan_github_archive(archive):
     return report.finish()
 
 
+def save_snapshot(archive, destination):
+    archive.seek(0)
+    # Exclusive creation preserves existing files when another process writes first.
+    output = destination.open("xb")
+    try:
+        with output:
+            shutil.copyfileobj(archive, output, length=64 * 1024)
+    except (OSError, KeyboardInterrupt):
+        with suppress(OSError):
+            destination.unlink()
+        raise
+
+
 def self_test():
     from contextlib import redirect_stdout
     from io import BytesIO, StringIO
@@ -548,6 +563,16 @@ def self_test():
             and "Invalid archive path" in report
         )
         assert "1 files scanned | 1 skipped | 1 dependency" in report
+        destination = root / "snapshot.zip"
+        save_snapshot(fixture, destination)
+        assert destination.read_bytes() == fixture.getvalue()
+        try:
+            save_snapshot(BytesIO(b"unexpected replacement"), destination)
+        except FileExistsError:
+            pass
+        else:
+            raise AssertionError("Existing snapshot was overwritten")
+        assert destination.read_bytes() == fixture.getvalue()
     print("Self-test passed.")
 
 
@@ -563,11 +588,12 @@ def main():
             "Examples:\n"
             '  repo-risk-scanner "/path/to/project"\n'
             "  repo-risk-scanner https://github.com/OWNER/REPO\n"
+            "  repo-risk-scanner https://github.com/OWNER/REPO --save-to ./repo.zip\n"
             "  repo-risk-scanner --self-test\n\n"
             "Exit codes:\n"
             "  0  No rule matched, or the self-test passed.\n"
             "  1  Review findings, skipped files, or missing coverage.\n"
-            "  2  A high finding, a failed download, or invalid command-line arguments.\n\n"
+            "  2  A high finding, an operation failure, or invalid command-line arguments.\n\n"
             "A clean scan leaves install safety unverified."
         ),
     )
@@ -582,8 +608,16 @@ def main():
         action="store_true",
         help="check the rules with inert fixture text",
     )
+    parser.add_argument(
+        "--save-to",
+        type=Path,
+        metavar="ZIP",
+        help="keep the exact GitHub snapshot at a new .zip path after scanning",
+    )
     args = parser.parse_args()
     if args.self_test:
+        if args.save_to is not None:
+            parser.error("--save-to requires an HTTPS GitHub repository URL")
         self_test()
         return 0
     target = args.target
@@ -594,6 +628,14 @@ def main():
             owner, repo = github_repository(target)
         except ValueError as error:
             parser.error(str(error))
+        destination = args.save_to
+        if destination is not None:
+            if destination.suffix.lower() != ".zip" or not destination.parent.is_dir():
+                parser.error("--save-to requires a .zip path in an existing directory")
+            if os.path.lexists(destination):
+                parser.error(
+                    "--save-to requires a new path. The destination already exists."
+                )
         print(
             f"Downloading the default branch of https://github.com/{owner}/{repo}",
             flush=True,
@@ -601,13 +643,27 @@ def main():
         try:
             with tempfile.TemporaryFile() as archive:
                 download_github_repository(owner, repo, archive)
-                return scan_github_archive(archive)
+                result = scan_github_archive(archive)
+                if destination is not None:
+                    try:
+                        save_snapshot(archive, destination)
+                    except FileExistsError:
+                        parser.exit(2, "Save failed: the destination already exists.\n")
+                    except OSError:
+                        parser.exit(
+                            2, "Save failed: could not write the requested ZIP.\n"
+                        )
+                    print(f"Saved GitHub source snapshot to: {ascii(str(destination))}")
+                return result
         except ValueError as error:
             parser.exit(2, f"Scan failed: {error}\n")
         except (http.client.HTTPException, OSError, BadZipFile):
             parser.exit(
                 2, "Scan failed: could not download or read the GitHub archive.\n"
             )
+
+    if args.save_to is not None:
+        parser.error("--save-to requires an HTTPS GitHub repository URL")
 
     folder = Path(target)
     if not folder.is_dir():
