@@ -1,6 +1,6 @@
 # Repo Risk Scanner
 
-Repo Risk Scanner is an offline command-line tool for checking a local project before you open it as a trusted workspace, install dependencies, or run the app. It reports the files worth reviewing, such as a VS Code task that can run on folder open or an npm script that downloads and runs another program. The scanner reads files as text and makes no network requests.
+Repo Risk Scanner is a command-line tool for checking a local project or public GitHub repository before you open it as a trusted workspace, install dependencies, or run the app. It reports the files worth reviewing, such as a VS Code task that can run on folder open or an npm script that downloads and runs another program. The scanner reads files as text. A local-folder scan is offline, and a GitHub URL scan fetches a source snapshot.
 
 ## Quick install
 
@@ -23,11 +23,16 @@ For npm, pnpm, WinGet, and Chocolatey commands, see the [online installer guide]
 ## Scan a project
 
 ```text
+repo-risk-scanner https://github.com/OWNER/REPO
 repo-risk-scanner "/path/to/project"
 repo-risk-scanner --help
 repo-risk-scanner --version
 repo-risk-scanner --self-test
 ```
+
+For a GitHub scan, paste the public repository's main HTTPS URL. The scanner accepts an optional trailing slash or `.git` suffix. Use the main repository page when you have a link to a branch, file, or issue. The scanner downloads the default branch directly from GitHub's archive host over HTTPS, follows no redirects, and reads the ZIP without extracting or running project files. It displays the commit when the archive includes it.
+
+GitHub URL scans are limited to a 32 MiB download, 20,000 entries, and 64 MiB of eligible file content. Private repositories, other hosts, and downloads through a network proxy are outside this mode. Source archives can omit files, such as submodule contents. Use a local folder when you need to scan a specific checkout.
 
 On Windows, replace the example path with a Windows path such as `C:\Users\you\Downloads\project`.
 

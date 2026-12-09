@@ -1,16 +1,33 @@
-"""Read a local project for warning signs before trusting or running it."""
+"""Read a project for warning signs before trusting or running it."""
 
 import argparse
+import http.client
 import json
 import os
 import re
 import stat
+import struct
 import tempfile
-from pathlib import Path
+import time
+from pathlib import Path, PurePosixPath
+from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
+from zlib import error as ZlibError
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 MAX_BYTES = 2 * 1024 * 1024
+MAX_DOWNLOAD = 32 * 1024 * 1024
+MAX_ARCHIVE_ENTRIES = 20_000
+# Encrypted data, compressed patched data, and strong encryption are unsupported.
+ZIP_UNSUPPORTED_FLAGS = 1 | (1 << 5) | (1 << 6)
+MAX_CENTRAL_DIRECTORY = 4 * 1024 * 1024
+MAX_ARCHIVE_SCAN_BYTES = 64 * 1024 * 1024
+GITHUB_REPO = re.compile(
+    r"https://github\.com/([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)/([a-z0-9_.-]{1,104})/?",
+    re.I | re.ASCII,
+)
+URL_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]+:", re.I | re.ASCII)
+ZIP_END = struct.Struct("<4s4H2IH")
 SKIP_DIRS = {".git", "node_modules", ".venv", "__pycache__"}
 SOURCE_EXTS = {
     ".js",
@@ -30,24 +47,23 @@ SOURCE_EXTS = {
     ".bat",
 }
 JSONC_TOKENS = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*[\s\S]*?\*/|,\s*(?=[}\]])')
-REMOTE_PIPE = re.compile(
-    r"\b(?:curl|wget)(?:\.exe)?\b[^\r\n|]*\|\s*"
-    r"(?:&\s*)?(?:[\w./\\:-]+[/\\])?"
+DOWNLOAD_TOOL = re.compile(r"\b(?:curl|wget)(?:\.exe)?\b", re.I)
+SHELL_COMMAND = re.compile(
+    r"\s*(?:&\s*)?(?:[\w./\\:-]+[/\\])?"
     r"(?:bash|zsh|sh|cmd|pwsh|powershell)(?:\.exe)?\b",
     re.I,
 )
-POWERSHELL_REMOTE = re.compile(
-    r"\b(?:invoke-webrequest|invoke-restmethod|iwr|irm)\b[^\r\n]*"
-    r"\|\s*(?:invoke-expression|iex)\b",
-    re.I,
+POWERSHELL_DOWNLOAD = re.compile(
+    r"\b(?:invoke-webrequest|invoke-restmethod|iwr|irm)\b", re.I
 )
+POWERSHELL_EXEC = re.compile(r"\s*(?:invoke-expression|iex)\b", re.I)
 NPM_HOOK = re.compile(
     r"preinstall|install|postinstall|prepare|prepublish|preprepare|postprepare"
 )
 NPM_ENTRY = re.compile(r"(?:pre|post)?(?:start|dev|build|serve)")
 SECRETS = re.compile(
     r"\b(?:process\.env\b|os\.environ\b|load_dotenv\s*\(|dotenv\s*\.|"
-    r"readFile(?:Sync)?\s*\([^\n]*[\x22\x27]\.env\b)",
+    r"readFile(?:Sync)?\s*\([^)\n]{0,256}[\x22\x27]\.env\b)",
     re.I,
 )
 NETWORK = re.compile(
@@ -76,7 +92,10 @@ def read_text(path):
         after = os.fstat(stream.fileno())
         if not stat.S_ISREG(after.st_mode) or not os.path.samestat(before, after):
             raise ValueError("file changed before it could be read")
-        data = stream.read(MAX_BYTES + 1)
+        return decode_text(stream.read(MAX_BYTES + 1))
+
+
+def decode_text(data):
     if len(data) > MAX_BYTES:
         raise ValueError("file exceeds the 2 MiB scan limit")
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
@@ -99,6 +118,23 @@ def parse_config(source, allow_comments=False):
     return data
 
 
+def download_pipe_line(source):
+    for number, line in enumerate(source.splitlines(), 1):
+        if "|" not in line:
+            continue
+        shell_download = powershell_download = False
+        for segment in line.split("|"):
+            if (shell_download and SHELL_COMMAND.match(segment)) or (
+                powershell_download and POWERSHELL_EXEC.match(segment)
+            ):
+                return number
+            shell_download = DOWNLOAD_TOOL.search(segment)
+            powershell_download = powershell_download or POWERSHELL_DOWNLOAD.search(
+                segment
+            )
+    return None
+
+
 def inspect_file(path, source):
     if path.name == "package.json":
         scripts = parse_config(source).get("scripts", {})
@@ -111,7 +147,7 @@ def inspect_file(path, source):
                     f"Script {name!r} could not be checked because it is not text.",
                 )
                 continue
-            if REMOTE_PIPE.search(script) or POWERSHELL_REMOTE.search(script):
+            if download_pipe_line(script):
                 yield (
                     "HIGH",
                     f"Script {name!r} passes downloaded content directly to a shell.",
@@ -162,7 +198,7 @@ def inspect_file(path, source):
                 command = " ".join(
                     str(part) for part in [config.get("command", ""), *args]
                 )
-                if REMOTE_PIPE.search(command) or POWERSHELL_REMOTE.search(command):
+                if download_pipe_line(command):
                     yield (
                         "HIGH",
                         f"Task #{index} passes downloaded content directly to a shell.",
@@ -178,9 +214,8 @@ def inspect_file(path, source):
             )
         return
 
-    match = REMOTE_PIPE.search(source) or POWERSHELL_REMOTE.search(source)
-    if match:
-        line = source.count("\n", 0, match.start()) + 1
+    line = download_pipe_line(source)
+    if line:
         yield (
             "HIGH",
             f"Line {line} appears to pass downloaded content directly to a shell.",
@@ -203,22 +238,72 @@ def is_reparse_point(info):
     )
 
 
+def is_scan_file(path):
+    return (
+        path.name in {"package.json", ".npmrc"}
+        or (path.name == "tasks.json" and path.parent.name == ".vscode")
+        or path.suffix.lower() in SOURCE_EXTS | {".code-workspace"}
+    )
+
+
+class ScanReport:
+    def __init__(self):
+        self.scanned = self.skipped = 0
+        self.excluded = set()
+        self.counts = {"HIGH": 0, "REVIEW": 0}
+
+    def skip(self, label, reason):
+        self.skipped += 1
+        print(f"SKIPPED  {ascii(label)}  {reason}")
+
+    def inspect(self, path, read):
+        label = path.as_posix()
+        try:
+            findings = list(inspect_file(path, read()))
+        except (OSError, ValueError, RecursionError, BadZipFile, ZlibError) as error:
+            self.skip(label, f"{type(error).__name__}. File could not be inspected.")
+            return
+        self.scanned += 1
+        for level, message in findings:
+            self.counts[level] += 1
+            print(f"{level:7}  {ascii(label)}  {ascii(message)[1:-1]}")
+
+    def finish(self):
+        print(
+            f"\n{self.scanned} files scanned | {self.skipped} skipped | "
+            f"{len(self.excluded)} dependency or metadata directories excluded"
+        )
+        print(f"{self.counts['HIGH']} high | {self.counts['REVIEW']} review")
+        if self.counts["HIGH"]:
+            print(
+                "STOP. Review the high findings before installing or running this project."
+            )
+            return 2
+        if self.skipped or self.counts["REVIEW"] or not self.scanned:
+            print(
+                "REVIEW FIRST. Check the findings, skipped files, or missing coverage before deciding."
+            )
+            return 1
+        print(
+            "NO MATCHES. The scanned files matched none of these rules. Safety is unverified."
+        )
+        return 0
+
+
 def scan(root):
-    scanned = skipped = excluded = 0
-    counts = {"HIGH": 0, "REVIEW": 0}
+    report = ScanReport()
 
     def walk_error(error):
-        nonlocal skipped
-        skipped += 1
-        print(f"SKIPPED  {ascii(error.filename)}  Cannot list directory.")
+        report.skip(error.filename, "Cannot list directory.")
 
     # Callers should use a stable local copy. Traversal assumes directories stay put.
     for folder, dirs, files in os.walk(root, onerror=walk_error, followlinks=False):
         for name in sorted(dirs):
             path = Path(folder, name)
+            relative = path.relative_to(root)
             if name in SKIP_DIRS:
                 dirs.remove(name)
-                excluded += 1
+                report.excluded.add(relative)
                 continue
             try:
                 if not is_link(path):
@@ -226,57 +311,173 @@ def scan(root):
             except OSError:
                 pass
             dirs.remove(name)
-            skipped += 1
-            print(
-                f"SKIPPED  {ascii(str(path.relative_to(root)))}  Linked or unreadable directory."
-            )
+            report.skip(relative.as_posix(), "Linked or unreadable directory.")
         dirs.sort()
 
         for name in sorted(files):
             path = Path(folder, name)
-            if not (
-                name in {"package.json", ".npmrc"}
-                or (name == "tasks.json" and path.parent.name == ".vscode")
-                or path.suffix.lower() in SOURCE_EXTS | {".code-workspace"}
-            ):
-                continue
-            label = ascii(path.relative_to(root).as_posix())
-            try:
-                findings = list(inspect_file(path, read_text(path)))
-            except (OSError, ValueError, RecursionError) as error:
-                skipped += 1
-                print(
-                    f"SKIPPED  {label}  {type(error).__name__}. File could not be inspected."
-                )
-                continue
-            scanned += 1
-            for level, message in findings:
-                counts[level] += 1
-                print(f"{level:7}  {label}  {ascii(message)[1:-1]}")
+            relative = path.relative_to(root)
+            if is_scan_file(relative):
+                report.inspect(relative, lambda path=path: read_text(path))
 
-    print(
-        f"\n{scanned} files scanned | {skipped} skipped | {excluded} dependency or metadata directories excluded"
+    return report.finish()
+
+
+def github_repository(url):
+    match = GITHUB_REPO.fullmatch(url)
+    if match:
+        owner, name = match.groups()
+        if name.lower().endswith(".git"):
+            name = name[:-4]
+        if 1 <= len(name) <= 100 and name not in {".", ".."}:
+            return owner, name
+    raise ValueError(
+        "Use an HTTPS GitHub repository URL: https://github.com/OWNER/REPO"
     )
-    print(f"{counts['HIGH']} high | {counts['REVIEW']} review")
-    if counts["HIGH"]:
-        print(
-            "STOP. Review the high findings before installing or running this project."
+
+
+def download_github_repository(owner, repo, archive):
+    # A fixed HTTPS origin avoids sending input to other hosts or following redirects.
+    connection = http.client.HTTPSConnection("codeload.github.com", timeout=15)
+    deadline = time.monotonic() + 60
+    try:
+        connection.request(
+            "GET",
+            f"/{owner}/{repo}/zip/HEAD",
+            headers={"User-Agent": "repo-risk-scanner"},
         )
-        return 2
-    if skipped or counts["REVIEW"] or not scanned:
-        print(
-            "REVIEW FIRST. Check the findings, skipped files, or missing coverage before deciding."
-        )
-        return 1
-    print(
-        "NO MATCHES. The scanned files matched none of these rules. Safety is unverified."
+        with connection.getresponse() as response:
+            if response.status == 404:
+                raise ValueError(
+                    "Repository unavailable. URL scans require a public GitHub repository."
+                )
+            if response.status != 200:
+                raise ValueError(
+                    f"GitHub returned HTTP {response.status}. The scan did not run."
+                )
+            if response.length is not None and response.length > MAX_DOWNLOAD:
+                raise ValueError("GitHub archive exceeds the 32 MiB download limit.")
+            while chunk := response.read1(64 * 1024):
+                if time.monotonic() > deadline:
+                    raise ValueError("GitHub archive download timed out.")
+                if archive.tell() + len(chunk) > MAX_DOWNLOAD:
+                    raise ValueError(
+                        "GitHub archive exceeds the 32 MiB download limit."
+                    )
+                archive.write(chunk)
+            if response.length:
+                raise ValueError("GitHub returned an incomplete archive.")
+    finally:
+        connection.close()
+
+
+def check_zip_index(archive):
+    # ZipFile loads the index in memory. Bound it before handing the archive to ZipFile.
+    size = archive.seek(0, os.SEEK_END)
+    archive.seek(max(0, size - (65_535 + ZIP_END.size)))
+    tail = archive.read()
+    end = tail.rfind(b"PK\x05\x06")
+    if end < 0 or len(tail) - end < ZIP_END.size:
+        raise ValueError("GitHub returned an invalid ZIP archive.")
+    _, disk, index_disk, disk_entries, entries, length, offset, comment = (
+        ZIP_END.unpack_from(tail, end)
     )
-    return 0
+    if (
+        disk
+        or index_disk
+        or disk_entries != entries
+        or end + ZIP_END.size + comment != len(tail)
+        or offset + length != size - len(tail) + end
+    ):
+        raise ValueError("GitHub returned an unsupported ZIP archive.")
+    if entries > MAX_ARCHIVE_ENTRIES or length > MAX_CENTRAL_DIRECTORY:
+        raise ValueError("GitHub archive exceeds the entry or directory size limit.")
+
+
+def read_zip_text(zip_file, entry):
+    with zip_file.open(entry) as stream:
+        return decode_text(stream.read(MAX_BYTES + 1))
+
+
+def scan_github_archive(archive):
+    check_zip_index(archive)
+    report = ScanReport()
+    seen = set()
+    total = 0
+    root = None
+    with ZipFile(archive) as zip_file:
+        if len(zip_file.infolist()) > MAX_ARCHIVE_ENTRIES:
+            raise ValueError("GitHub archive exceeds the entry limit.")
+        if re.fullmatch(rb"[a-f0-9]{40}", zip_file.comment):
+            print(f"Snapshot commit: {zip_file.comment.decode('ascii')}")
+        for entry in zip_file.infolist():
+            name = entry.orig_filename
+            if len(name) > 4096:
+                report.skip(name[:128], "Archive path exceeds the length limit.")
+                continue
+            parts = name.removesuffix("/").split("/")
+            if (
+                "\\" in name
+                or "\x00" in name
+                or any(part in {"", ".", ".."} for part in parts)
+            ):
+                report.skip(name, "Invalid archive path.")
+                continue
+            if root is None:
+                root = parts[0]
+            if parts[0] != root or (len(parts) == 1 and not entry.is_dir()):
+                report.skip(name, "Unexpected archive root.")
+                continue
+            if len(parts) == 1:
+                continue
+            directory_count = len(parts) if entry.is_dir() else len(parts) - 1
+            excluded = next(
+                (
+                    index
+                    for index in range(1, directory_count)
+                    if parts[index] in SKIP_DIRS
+                ),
+                None,
+            )
+            if excluded is not None:
+                report.excluded.add(PurePosixPath(*parts[1 : excluded + 1]))
+                continue
+            if entry.is_dir():
+                continue
+            path = PurePosixPath(*parts[1:])
+            if not is_scan_file(path):
+                continue
+            if path in seen:
+                report.skip(path.as_posix(), "Duplicate archive entry.")
+                continue
+            seen.add(path)
+            mode = stat.S_IFMT(entry.external_attr >> 16)
+            if mode not in {0, stat.S_IFREG}:
+                report.skip(path.as_posix(), "Linked or special archive entry.")
+                continue
+            if entry.file_size > MAX_BYTES:
+                report.skip(path.as_posix(), "File exceeds the 2 MiB scan limit.")
+                continue
+            if entry.flag_bits & ZIP_UNSUPPORTED_FLAGS or entry.compress_type not in {
+                ZIP_STORED,
+                ZIP_DEFLATED,
+            }:
+                report.skip(path.as_posix(), "Encrypted or unsupported archive entry.")
+                continue
+            total += entry.file_size
+            if total > MAX_ARCHIVE_SCAN_BYTES:
+                report.skip(
+                    path.as_posix(),
+                    "Archive reached the 64 MiB scan budget. Remaining files were not inspected.",
+                )
+                break
+            report.inspect(path, lambda entry=entry: read_zip_text(zip_file, entry))
+    return report.finish()
 
 
 def self_test():
     from contextlib import redirect_stdout
-    from io import StringIO
+    from io import BytesIO, StringIO
 
     with (
         tempfile.TemporaryDirectory() as directory,
@@ -303,6 +504,50 @@ def self_test():
         assert scan(root) == 2 and "environment secrets" in output.getvalue()
         manifest.write_text("{ invalid", encoding="utf-8")
         assert scan(root) == 2 and "SKIPPED" in output.getvalue()
+        assert github_repository("https://github.com/Example/repo.git/") == (
+            "Example",
+            "repo",
+        )
+        for url in (
+            "http://github.com/owner/repo",
+            "https://github.com.example.invalid/owner/repo",
+            "https://github.com@example.invalid/owner/repo",
+            "https://example.invalid@github.com/owner/repo",
+            "https://github.com:443/owner/repo",
+            "https://github.com/owner/repo/blob/main/file",
+            "https://github.com/owner/repo?token=test",
+            "https://github.com/owner/repo#readme",
+            "https://github.com/owner/%2e%2e",
+            "https://github.com/owner/..",
+            "https://github.com/owner/repo\n",
+        ):
+            try:
+                github_repository(url)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Unsupported GitHub input was accepted")
+
+        fixture = BytesIO()
+        with ZipFile(fixture, "w") as zip_file:
+            zip_file.comment = b"a" * 40
+            zip_file.writestr(
+                "repo-HEAD/package.json", '{"scripts":{"prepare":"echo test"}}'
+            )
+            zip_file.writestr(
+                "repo-HEAD/node_modules/ignored.js", "curl example.invalid | sh"
+            )
+            zip_file.writestr("repo-HEAD/../outside.py", "inert fixture")
+        output.seek(0)
+        output.truncate()
+        assert scan_github_archive(fixture) == 1
+        report = output.getvalue()
+        assert (
+            "Snapshot commit" in report
+            and "npm hook" in report
+            and "Invalid archive path" in report
+        )
+        assert "1 files scanned | 1 skipped | 1 dependency" in report
     print("Self-test passed.")
 
 
@@ -310,18 +555,19 @@ def main():
     parser = argparse.ArgumentParser(
         prog="repo-risk-scanner",
         description=(
-            "Scan a local project offline for risky setup, editor automation, "
+            "Scan a local folder or public GitHub repository for risky setup, editor automation, "
             "and selected suspicious source patterns."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Examples:\n"
             '  repo-risk-scanner "/path/to/project"\n'
+            "  repo-risk-scanner https://github.com/OWNER/REPO\n"
             "  repo-risk-scanner --self-test\n\n"
             "Exit codes:\n"
             "  0  No rule matched, or the self-test passed.\n"
             "  1  Review findings, skipped files, or missing coverage.\n"
-            "  2  A high finding or invalid command-line arguments.\n\n"
+            "  2  A high finding, a failed download, or invalid command-line arguments.\n\n"
             "A clean scan leaves install safety unverified."
         ),
     )
@@ -329,7 +575,7 @@ def main():
         "--version", action="version", version=f"%(prog)s {__version__}"
     )
     parser.add_argument(
-        "folder", type=Path, nargs="?", help="local project folder to read"
+        "target", nargs="?", help="local project folder or HTTPS GitHub repository URL"
     )
     parser.add_argument(
         "--self-test",
@@ -340,9 +586,35 @@ def main():
     if args.self_test:
         self_test()
         return 0
-    if args.folder is None or not args.folder.is_dir():
-        parser.error("supply a local project folder")
-    return scan(args.folder.resolve())
+    target = args.target
+    if not target:
+        parser.error("supply a local project folder or an HTTPS GitHub repository URL")
+    if "://" in target or URL_SCHEME.match(target) or target.startswith(("//", "\\\\")):
+        try:
+            owner, repo = github_repository(target)
+        except ValueError as error:
+            parser.error(str(error))
+        print(
+            f"Downloading the default branch of https://github.com/{owner}/{repo}",
+            flush=True,
+        )
+        try:
+            with tempfile.TemporaryFile() as archive:
+                download_github_repository(owner, repo, archive)
+                return scan_github_archive(archive)
+        except ValueError as error:
+            parser.exit(2, f"Scan failed: {error}\n")
+        except (http.client.HTTPException, OSError, BadZipFile):
+            parser.exit(
+                2, "Scan failed: could not download or read the GitHub archive.\n"
+            )
+
+    folder = Path(target)
+    if not folder.is_dir():
+        parser.error(
+            "supply an existing local folder or an HTTPS GitHub repository URL"
+        )
+    return scan(folder.resolve())
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ Open PowerShell in the extracted folder. Run one of these commands:
 
 The first three options install the scanner into your Windows user account. WinGet and Chocolatey supply Python when it is missing. Chocolatey dependency installation may need an elevated terminal. npm and pnpm require their respective command to already be installed and configured for global packages. With those modes, add `-PythonInstaller Winget` or `-PythonInstaller Chocolatey` to choose how a missing Python is installed.
 
-Open a new terminal and run `repo-risk-scanner "C:\path\to\project"`. Setup also prints the full command to run immediately.
+For a public GitHub repository, run `repo-risk-scanner https://github.com/OWNER/REPO`. For a local folder, open a new terminal and run `repo-risk-scanner "C:\path\to\project"`. Setup also prints the full command to run immediately.
 
 ## WSL, Linux, or macOS
 
