@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 from zlib import error as ZlibError
 
-__version__ = "0.4.1"
+__version__ = "0.5.0"
 
 MAX_BYTES = 2 * 1024 * 1024
 MAX_DOWNLOAD = 32 * 1024 * 1024
@@ -346,7 +346,7 @@ def download_github_repository(owner, repo, archive):
         connection.request(
             "GET",
             f"/{owner}/{repo}/zip/HEAD",
-            headers={"User-Agent": "repo-risk-scanner"},
+            headers={"User-Agent": "repobeak"},
         )
         with connection.getresponse() as response:
             if response.status == 404:
@@ -578,7 +578,7 @@ def self_test():
 
 def main():
     parser = argparse.ArgumentParser(
-        prog="repo-risk-scanner",
+        prog="repobeak",
         description=(
             "Scan a local folder or public GitHub repository for risky setup, editor automation, "
             "and selected suspicious source patterns."
@@ -586,10 +586,10 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Examples:\n"
-            '  repo-risk-scanner "/path/to/project"\n'
-            "  repo-risk-scanner https://github.com/OWNER/REPO\n"
-            "  repo-risk-scanner https://github.com/OWNER/REPO --save-to ./repo.zip\n"
-            "  repo-risk-scanner --self-test\n\n"
+            '  repobeak "/path/to/project"\n'
+            "  repobeak https://github.com/OWNER/REPO\n"
+            "  repobeak https://github.com/OWNER/REPO --save-to ./repo.zip\n"
+            "  repobeak --self-test\n\n"
             "Exit codes:\n"
             "  0  No rule matched, or the self-test passed.\n"
             "  1  Review findings, skipped files, or missing coverage.\n"

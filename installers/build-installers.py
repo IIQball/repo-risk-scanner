@@ -43,7 +43,7 @@ def main():
         for name in ("launcher.cjs", "package.json"):
             shutil.copyfile(scripts / name, stage / name)
         shutil.copyfile(license_file, stage / "LICENSE")
-        app = stage / "repo-risk-scanner.pyz"
+        app = stage / "repobeak.pyz"
         with ZipFile(app, "w") as archive:
             archive.writestr(
                 ZipInfo("__main__.py"), source.read_bytes(), compress_type=ZIP_DEFLATED
@@ -66,13 +66,13 @@ def main():
         if packed.returncode:
             raise SystemExit(packed.stderr or f"npm pack failed ({packed.returncode}).")
         package = stage / json.loads(packed.stdout)[0]["filename"]
-        bundle = output / f"repo-risk-scanner-installers-v{version}.zip"
+        bundle = output / f"repobeak-installers-v{version}.zip"
         with ZipFile(bundle, "w", compression=ZIP_DEFLATED) as archive:
             for name in ("install.sh", "install.ps1", "INSTALL.md"):
                 archive.write(scripts / name, name)
             archive.write(license_file, "LICENSE")
             archive.write(app, app.name)
-            archive.write(package, "repo-risk-scanner.tgz")
+            archive.write(package, "repobeak.tgz")
     digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
     for name in ("setup.sh", "setup.ps1"):
         template = (scripts / f"{name}.in").read_text(encoding="utf-8")

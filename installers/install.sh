@@ -37,31 +37,71 @@ if ! python_ready; then
   python_ready || { printf 'Python 3.9 or newer is still unavailable.\n' >&2; exit 1; }
 fi
 
+add_to_profile() {
+  profile=$1
+  if [ -f "$profile" ] && grep -Fqx '# RepoBeak PATH' "$profile"; then return; fi
+  cat >> "$profile" <<'PROFILE'
+
+# RepoBeak PATH
+case ":$PATH:" in
+  *":$HOME/.local/bin:"*) ;;
+  *) export PATH="$HOME/.local/bin:$PATH" ;;
+esac
+PROFILE
+}
+
 bin_dir="$HOME/.local/bin"
 mkdir -p "$bin_dir"
+case ":$PATH:" in
+  *":$bin_dir:"*) update_path=no ;;
+  *) update_path=yes ;;
+esac
 export PATH="$bin_dir:$PATH"
 case "$method" in
   npm)
-    npm install --global --prefix "$HOME/.local" --ignore-scripts "$bundle_dir/repo-risk-scanner.tgz"
+    npm install --global --prefix "$HOME/.local" --ignore-scripts "$bundle_dir/repobeak.tgz"
     ;;
   pnpm)
-    PNPM_HOME="$bin_dir" pnpm add --global --ignore-scripts "$bundle_dir/repo-risk-scanner.tgz"
+    PNPM_HOME="$bin_dir" pnpm add --global --ignore-scripts "$bundle_dir/repobeak.tgz"
     ;;
   direct)
-    data_dir="$HOME/.local/share/repo-risk-scanner"
+    data_dir="$HOME/.local/share/repobeak"
     mkdir -p "$data_dir"
-    install -m 644 "$bundle_dir/repo-risk-scanner.pyz" "$data_dir/repo-risk-scanner.pyz"
-    wrapper=$(mktemp "$bin_dir/.repo-risk-scanner.XXXXXX")
+    install -m 644 "$bundle_dir/repobeak.pyz" "$data_dir/repobeak.pyz"
+    wrapper=$(mktemp "$bin_dir/.repobeak.XXXXXX")
     trap 'rm -f -- "$wrapper"' EXIT HUP INT TERM
     cat > "$wrapper" <<'WRAPPER'
 #!/bin/sh
-exec python3 -I "$HOME/.local/share/repo-risk-scanner/repo-risk-scanner.pyz" "$@"
+exec python3 -I "$HOME/.local/share/repobeak/repobeak.pyz" "$@"
 WRAPPER
     chmod 755 "$wrapper"
-    mv -f -- "$wrapper" "$bin_dir/repo-risk-scanner"
+    mv -f -- "$wrapper" "$bin_dir/repobeak"
+    ln -sfn -- repobeak "$bin_dir/repo-risk-scanner"
     ;;
 esac
 
-"$bin_dir/repo-risk-scanner" --self-test
-printf 'Ready. Run %s "/path/to/project"\n' "$bin_dir/repo-risk-scanner"
-printf 'For the short command in a shell missing this directory, run: export PATH="$HOME/.local/bin:$PATH"\n'
+"$bin_dir/repobeak" --self-test
+printf 'Ready. Run "%s" --help\n' "$bin_dir/repobeak"
+if [ "$update_path" = yes ]; then
+  case "${SHELL:-}" in
+    fish|*/fish)
+      config="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d"
+      mkdir -p "$config"
+      printf '%s\n' 'fish_add_path "$HOME/.local/bin"' > "$config/repobeak.fish"
+      ;;
+    zsh|*/zsh)
+      config="${ZDOTDIR:-$HOME}/.zshenv"
+      add_to_profile "$config"
+      ;;
+    bash|*/bash)
+      login="$HOME/.profile"
+      if [ -f "$HOME/.bash_profile" ]; then login="$HOME/.bash_profile"
+      elif [ -f "$HOME/.bash_login" ]; then login="$HOME/.bash_login"
+      fi
+      add_to_profile "$login"
+      add_to_profile "$HOME/.bashrc"
+      ;;
+    *) add_to_profile "$HOME/.profile" ;;
+  esac
+  printf 'Open a new terminal to use repobeak from any directory.\n'
+fi

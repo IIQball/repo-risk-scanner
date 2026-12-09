@@ -1,4 +1,4 @@
-# Install Repo Risk Scanner
+# Install RepoBeak
 
 Download and extract the installer ZIP from GitHub Releases. Anyone can download the public release. You can also receive the ZIP directly. Keep its files together.
 
@@ -16,7 +16,7 @@ Open PowerShell in the extracted folder. Run one of these commands:
 
 The first three options install the scanner into your Windows user account. WinGet and Chocolatey supply Python when it is missing. Chocolatey dependency installation may need an elevated terminal. npm and pnpm require their respective command to already be installed and configured for global packages. With those modes, add `-PythonInstaller Winget` or `-PythonInstaller Chocolatey` to choose how a missing Python is installed.
 
-For a public GitHub repository, run `repo-risk-scanner https://github.com/OWNER/REPO`. For a local folder, open a new terminal and run `repo-risk-scanner "C:\path\to\project"`. Setup also prints the full command to run immediately.
+For a public GitHub repository, run `repobeak https://github.com/OWNER/REPO`. For a local folder, open a new terminal and run `repobeak "C:\path\to\project"`. Setup also prints the full command to run immediately.
 
 ## WSL, Linux, or macOS
 
@@ -28,10 +28,10 @@ sh ./install.sh npm      # Use installed npm
 sh ./install.sh pnpm     # Use installed pnpm
 ```
 
-Setup checks for Python 3.9 or newer. If needed it uses Homebrew, APT, DNF, pacman, or Zypper. The package manager may ask for your password or confirmation. The scanner installs under `~/.local`. Run `~/.local/bin/repo-risk-scanner "/path/to/project"` immediately. If `~/.local/bin` is already on your PATH, the shorter `repo-risk-scanner` command works too.
+Setup checks for Python 3.9 or newer. If needed it uses Homebrew, APT, DNF, pacman, or Zypper. The package manager may ask for your password or confirmation. The scanner installs under `~/.local`. Run `~/.local/bin/repobeak "/path/to/project"` immediately. Setup adds `~/.local/bin` to your shell's PATH when needed. Open a new terminal for the short command.
 
 ## Portable option
 
-If you already have Python, run the included `repo-risk-scanner.pyz` with `python3 -I` on Unix or `py -I` on Windows. No installation is required.
+If you already have Python, run the included `repobeak.pyz` with `python3 -I` on Unix or `py -I` on Windows. No installation is required.
 
-The npm tarball is bundled in the ZIP and has no install hooks. With Python already available, it can also be installed with `npm install --global ./repo-risk-scanner.tgz` or `pnpm add --global ./repo-risk-scanner.tgz`. These commands use the local file. WinGet and Chocolatey are used to obtain Python and do not install the scanner from a public catalog.
+The npm tarball is bundled in the ZIP and has no install hooks. With Python already available, it can also be installed with `npm install --global ./repobeak.tgz` or `pnpm add --global ./repobeak.tgz`. These commands use the local file. WinGet and Chocolatey are used to obtain Python and do not install the scanner from a public catalog.

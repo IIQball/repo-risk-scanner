@@ -1,10 +1,25 @@
 {
-  "name": "@iiqball/repo-risk-scanner",
-  "private": true,
+  "name": "repobeak",
   "license": "MIT",
-  "version": "0.4.1",
-  "description": "Read a local repository for pre-install warning signs.",
-  "bin": { "repo-risk-scanner": "launcher.cjs" },
-  "files": ["launcher.cjs", "repo-risk-scanner.pyz"],
-  "engines": { "node": ">=18" }
+  "version": "0.5.0",
+  "description": "Inspect public GitHub repositories and local folders for risky setup scripts before running them.",
+  "bin": {
+    "repobeak": "launcher.cjs",
+    "repo-risk-scanner": "launcher.cjs"
+  },
+  "files": [
+    "launcher.cjs",
+    "repobeak.pyz"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/IIQball/repobeak.git"
+  },
+  "homepage": "https://github.com/IIQball/repobeak#readme",
+  "bugs": {
+    "url": "https://github.com/IIQball/repobeak/issues"
+  }
 }
