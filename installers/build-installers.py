@@ -18,7 +18,7 @@ def main():
     output = parser.parse_args().destination.resolve()
     output.mkdir(parents=True, exist_ok=True)
     scripts = Path(__file__).resolve().parent
-    source = scripts.parent / "repo_risk_scan.py"
+    source = scripts.parent / "skills/repobeak/scripts/repo_risk_scan.py"
     version = json.loads((scripts / "package.json").read_text(encoding="utf-8"))[
         "version"
     ]
@@ -33,7 +33,7 @@ def main():
     )
     if source_version != version:
         parser.error("the scanner and npm versions must match")
-    license_file = source.with_name("LICENSE")
+    license_file = scripts.parent / "LICENSE"
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
     if npm is None:
         parser.error("npm is required to build the installer bundle")

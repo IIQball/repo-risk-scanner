@@ -1,7 +1,7 @@
 {
   "name": "repobeak",
   "license": "MIT",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Inspect public GitHub repositories and local folders for risky setup scripts before running them.",
   "bin": {
     "repobeak": "launcher.cjs",
