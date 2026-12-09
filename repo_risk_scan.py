@@ -8,6 +8,8 @@ import stat
 import tempfile
 from pathlib import Path
 
+__version__ = "0.2.0"
+
 MAX_BYTES = 2 * 1024 * 1024
 SKIP_DIRS = {".git", "node_modules", ".venv", "__pycache__"}
 SOURCE_EXTS = {
@@ -305,7 +307,27 @@ def self_test():
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="repo-risk-scanner",
+        description=(
+            "Scan a local project offline for risky setup, editor automation, "
+            "and selected suspicious source patterns."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples:\n"
+            '  repo-risk-scanner "/path/to/project"\n'
+            "  repo-risk-scanner --self-test\n\n"
+            "Exit codes:\n"
+            "  0  No rule matched, or the self-test passed.\n"
+            "  1  Review findings, skipped files, or missing coverage.\n"
+            "  2  A high finding or invalid command-line arguments.\n\n"
+            "A clean scan leaves install safety unverified."
+        ),
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}"
+    )
     parser.add_argument(
         "folder", type=Path, nargs="?", help="local project folder to read"
     )
