@@ -1,0 +1,23 @@
+param(
+    [ValidateSet('Auto', 'Winget', 'Chocolatey', 'Npm', 'Pnpm')]
+    [string]$Method = 'Auto',
+    [ValidateSet('Auto', 'Winget', 'Chocolatey')]
+    [string]$PythonInstaller = 'Auto'
+)
+$ErrorActionPreference = 'Stop'
+
+$scratch = Join-Path ([IO.Path]::GetTempPath()) ("repo-risk-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $scratch | Out-Null
+try {
+    $archive = Join-Path $scratch 'installers.zip'
+    $uri = 'https://github.com/IIQball/repo-risk-scanner/releases/download/v@VERSION@/repo-risk-scanner-installers-v@VERSION@.zip'
+    Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $archive -TimeoutSec 120
+    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '@SHA256@') {
+        throw 'Installer checksum mismatch. Setup stopped.'
+    }
+    $bundle = Join-Path $scratch 'bundle'
+    Expand-Archive -LiteralPath $archive -DestinationPath $bundle
+    & (Join-Path $bundle 'install.ps1') -Method $Method -PythonInstaller $PythonInstaller
+} finally {
+    Remove-Item -LiteralPath $scratch -Recurse -Force
+}

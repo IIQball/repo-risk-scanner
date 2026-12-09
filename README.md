@@ -2,22 +2,23 @@
 
 Repo Risk Scanner is an offline command-line tool for checking a local project before you open it as a trusted workspace, install dependencies, or run the app. It reports the files worth reviewing, such as a VS Code task that can run on folder open or an npm script that downloads and runs another program. The scanner reads files as text and makes no network requests.
 
-## Install
+## Quick install
 
-1. [Download the installer ZIP from the latest release](https://github.com/IIQball/repo-risk-scanner/releases/latest) and extract it.
-2. Open a terminal in that folder and run setup for your system.
-3. Run `repo-risk-scanner --help` or give the command a project folder to scan. The installer prints the exact path to use if its installation folder is missing from your PATH.
+Use the command for your system. It downloads the launcher from this project's public GitHub release. The launcher downloads and verifies the release bundle before running setup. No Git clone or manual ZIP extraction is needed.
 
-| System or package manager | Setup command |
-| --- | --- |
-| Windows PowerShell | ` .\install.ps1 ` |
-| WinGet for missing Python | ` .\install.ps1 -Method Winget ` |
-| Chocolatey for missing Python | ` .\install.ps1 -Method Chocolatey ` |
-| Windows npm or pnpm | ` .\install.ps1 -Method Npm ` or ` .\install.ps1 -Method Pnpm ` |
-| WSL, Linux, or macOS | `sh ./install.sh` |
-| WSL, Linux, or macOS with npm or pnpm | `sh ./install.sh npm` or `sh ./install.sh pnpm` |
+### WSL, Linux, or macOS
 
-Setup tries to obtain Python 3.9 or newer through an available system package manager when needed. npm and pnpm modes use a bundled local tarball and require the selected manager. See the [installer guide](installers/INSTALL.md) for prompts, PATH details, and the portable option.
+```shell
+(p=$(mktemp) && trap 'rm -f -- "$p"' EXIT && curl -qfsSL "https://github.com/IIQball/repo-risk-scanner/releases/latest/download/setup.sh" -o "$p" && sh "$p")
+```
+
+### Windows PowerShell
+
+```powershell
+& { $p = Join-Path $env:TEMP ("rrs-" + [guid]::NewGuid() + ".ps1"); try { Invoke-WebRequest -UseBasicParsing "https://github.com/IIQball/repo-risk-scanner/releases/latest/download/setup.ps1" -OutFile $p -ErrorAction Stop; & $p } finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue } }
+```
+
+For npm, pnpm, WinGet, and Chocolatey commands, see the [online installer guide](installers/ONLINE.md). A [download-and-extract option](installers/INSTALL.md) is also available.
 
 ## Scan a project
 

@@ -73,7 +73,12 @@ def main():
             archive.write(license_file, "LICENSE")
             archive.write(app, app.name)
             archive.write(package, "repo-risk-scanner.tgz")
-    print(f"{hashlib.sha256(bundle.read_bytes()).hexdigest()}  {bundle.name}")
+    digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
+    for name in ("setup.sh", "setup.ps1"):
+        template = (scripts / f"{name}.in").read_text(encoding="utf-8")
+        script = template.replace("@VERSION@", version).replace("@SHA256@", digest)
+        (output / name).write_text(script, encoding="utf-8", newline="\n")
+    print(f"{digest}  {bundle.name}")
 
 
 if __name__ == "__main__":
