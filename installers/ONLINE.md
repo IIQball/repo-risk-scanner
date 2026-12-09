@@ -58,6 +58,6 @@ Unix commands need curl, unzip, and either sha256sum or shasum. On Windows, exec
 
 ## After setup
 
-Run `repo-risk-scanner --help` or `repo-risk-scanner "/path/to/project"`. The installer also prints the exact command for your computer.
+Run `repo-risk-scanner --help` or `repo-risk-scanner https://github.com/OWNER/REPO`. The installer also prints the exact command for your computer.
 
 The npm and pnpm options install the scanner from the tarball in the release bundle and require npm or pnpm to be configured. The WinGet and Chocolatey options use that manager to obtain Python when needed. The scanner comes from GitHub. On Unix, the direct installer uses the available system package manager for Python, including Homebrew, APT, DNF, pacman, or Zypper.
